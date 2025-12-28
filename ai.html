@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Pin Live Avatar - Mobile</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<style>
+  body { margin: 0; overflow: hidden; background: #222; }
+  canvas { display: block; }
+  video { display: none; }
+</style>
+</head>
+<body>
+<video id="input_video" autoplay playsinline></video>
+<canvas id="output_canvas"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils"></script>
+
+<script>
+// กล้องมือถือ
+const videoElement = document.getElementById('input_video');
+const canvas = document.getElementById('output_canvas');
+const ctx = canvas.getContext('2d');
+
+navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false })
+  .then(stream => { videoElement.srcObject = stream; });
+
+// โหลดรูป Pin แยกส่วน
+const pinBody = new Image(); pinBody.src = 'https://i.imgur.com/qbU4v2k.png';
+const pinLeftArm = new Image(); pinLeftArm.src = 'https://i.imgur.com/1w1LP3g.png';
+const pinRightArm = new Image(); pinRightArm.src = 'https://i.imgur.com/lX7F0JK.png';
+const pinLeftHand = new Image(); pinLeftHand.src = 'https://i.imgur.com/5TzE3je.png';
+const pinRightHand = new Image(); pinRightHand.src = 'https://i.imgur.com/6jT6kIW.png';
+const pinFace = new Image(); pinFace.src = 'https://i.imgur.com/9M0kQpA.png';
+
+// MediaPipe objects
+const pose = new Pose.Pose({locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}`});
+pose.setOptions({modelComplexity:1, smoothLandmarks:true});
+pose.onResults(storeResults);
+
+const hands = new Hands.Hands({locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+hands.setOptions({maxNumHands:2, modelComplexity:1, minDetectionConfidence:0.7});
+hands.onResults(storeResults);
+
+const faceMesh = new FaceMesh.FaceMesh({locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${f}`});
+faceMesh.setOptions({maxNumFaces:1, refineLandmarks:true, minDetectionConfidence:0.7});
+faceMesh.onResults(storeResults);
+
+let lastResults = {};
+
+function storeResults(results){ lastResults = results; }
+
+// ฟังก์ชัน render
+function render(){
+  if(videoElement.videoWidth === 0) return requestAnimationFrame(render);
+
+  // ปรับ canvas ให้ตรงอัตราส่วนวิดีโอ → ไม่เทา
+  const videoRatio = videoElement.videoWidth / videoElement.videoHeight;
+  const windowRatio = window.innerWidth / window.innerHeight;
+  if(videoRatio > windowRatio){
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerWidth / videoRatio;
+  } else {
+    canvas.height = window.innerHeight;
+    canvas.width = window.innerHeight * videoRatio;
+  }
+
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(videoElement,0,0,canvas.width,canvas.height);
+
+  const landmarks = lastResults.poseLandmarks;
+  const handLandmarks = lastResults.multiHandLandmarks;
+  const faceLandmarks = lastResults.multiFaceLandmarks;
+
+  if(landmarks){
+    // ตัว Pin
+    const hip = landmarks[23]; const hip2 = landmarks[24];
+    const centerX = (hip.x + hip2.x)/2 * canvas.width;
+    const centerY = (hip.y + hip2.y)/2 * canvas.height;
+    const bodyWidth = Math.abs(hip2.x - hip.x) * canvas.width * 3;
+    const bodyHeight = bodyWidth * 1.2;
+    ctx.drawImage(pinBody, centerX-bodyWidth/2, centerY-bodyHeight/2, bodyWidth, bodyHeight);
+
+    // แขนซ้าย
+    const leftShoulder = landmarks[11]; const leftElbow = landmarks[13];
+    ctx.drawImage(pinLeftArm, leftShoulder.x*canvas.width-15, leftShoulder.y*canvas.height-15,
+                  (leftElbow.x-leftShoulder.x)*canvas.width*2, (leftElbow.y-leftShoulder.y)*canvas.height*2);
+
+    // แขนขวา
+    const rightShoulder = landmarks[12]; const rightElbow = landmarks[14];
+    ctx.drawImage(pinRightArm, rightShoulder.x*canvas.width-15, rightShoulder.y*canvas.height-15,
+                  (rightElbow.x-rightShoulder.x)*canvas.width*2, (rightElbow.y-rightShoulder.y)*canvas.height*2);
+  }
+
+  if(handLandmarks){
+    if(handLandmarks[0]){
+      const lh = handLandmarks[0][0];
+      ctx.drawImage(pinLeftHand, lh.x*canvas.width-20, lh.y*canvas.height-20, 40,40);
+    }
+    if(handLandmarks[1]){
+      const rh = handLandmarks[1][0];
+      ctx.drawImage(pinRightHand, rh.x*canvas.width-20, rh.y*canvas.height-20, 40,40);
+    }
+  }
+
+  if(faceLandmarks){
+    const face = faceLandmarks[0][1];
+    ctx.drawImage(pinFace, face.x*canvas.width-40, face.y*canvas.height-40, 80,80);
+  }
+
+  requestAnimationFrame(render);
+}
+
+// เรียลไทม์ MediaPipe
+async function onFrame(){
+  if(videoElement.readyState >= 2){
+    await pose.send({image: videoElement});
+    await hands.send({image: videoElement});
+    await faceMesh.send({image: videoElement});
+  }
+  requestAnimationFrame(onFrame);
+}
+
+// เริ่ม
+videoElement.onloadeddata = ()=>{
+  onFrame();
+  render();
+}
+
+window.addEventListener('resize', render);
+</script>
+</body>
+</html>
